@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Logan의 모험 - 꽃 모으기 게임</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Arial', sans-serif;
+            font-size: 18px;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 800px;
+            height: 400px;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 100%);
+            border: 3px solid #333;
+            overflow: hidden;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: #333;
+            font-weight: bold;
+            font-size: 20px;
+            z-index: 10;
+        }
+
+        #score {
+            background: rgba(255, 255, 255, 0.8);
+            padding: 10px 15px;
+            border-radius: 5px;
+            margin-bottom: 10px;
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 40px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 20;
+            display: none;
+            min-width: 300px;
+        }
+
+        #gameOver h1 {
+            font-size: 36px;
+            margin-bottom: 20px;
+        }
+
+        #gameOver p {
+            font-size: 18px;
+            margin: 10px 0;
+        }
+
+        #gameOver button {
+            margin-top: 20px;
+            padding: 10px 30px;
+            font-size: 16px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        #gameOver button:hover {
+            background: #764ba2;
+        }
+
+        #instructions {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            color: white;
+            padding: 40px;
+            border-radius: 10px;
+            text-align: center;
+            z-index: 30;
+        }
+
+        #instructions h1 {
+            font-size: 32px;
+            margin-bottom: 20px;
+        }
+
+        #instructions p {
+            font-size: 16px;
+            margin: 10px 0;
+            line-height: 1.6;
+        }
+
+        #instructions button {
+            margin-top: 20px;
+            padding: 10px 30px;
+            font-size: 16px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        #instructions button:hover {
+            background: #764ba2;
+        }
+
+        .key {
+            background: #999;
+            padding: 3px 8px;
+            border-radius: 3px;
+            font-family: monospace;
+            display: inline-block;
+            margin: 0 3px;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+        <div id="ui">
+            <div id="score">🌸 꽃: <span id="flowerCount">0</span>/5</div>
+        </div>
+        <div id="gameOver">
+            <h1 id="gameOverTitle">게임 오버!</h1>
+            <p id="gameOverMessage">다시 시도하시겠어요?</p>
+            <button onclick="location.reload()">다시 시작</button>
+        </div>
+        <div id="instructions">
+            <h1>Logan의 모험</h1>
+            <p>Logan이 여자친구를 만나러 가고 있어요!</p>
+            <p style="margin: 20px 0; font-size: 18px;"><strong>목표: 꽃 5개를 모으고 장애물을 피하기</strong></p>
+            <p>스페이스바 또는 위쪽 화살표를 누르면 점프합니다</p>
+            <p><span class="key">SPACE</span> 또는 <span class="key">↑</span> 키로 조작하세요</p>
+            <button onclick="startGame()">게임 시작</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game variables
+        let gameRunning = false;
+        let gameWon = false;
+        let score = 0;
+        let gameSpeed = 5;
+        let spawnRate = 100;
+
+        // Player (Logan)
+        const player = {
+            x: 100,
+            y: 0,
+            width: 30,
+            height: 40,
+            velocityY: 0,
+            jumping: false,
+            color: '#FF6B6B'
+        };
+
+        // Ground
+        const ground = canvas.height - 60;
+
+        // Arrays
+        let obstacles = [];
+        let flowers = [];
+        let particles = [];
+
+        // Physics
+        const gravity = 0.5;
+        const jumpPower = -12;
+
+        // Input
+        const keys = {};
+        window.addEventListener('keydown', (e) => {
+            keys[e.key] = true;
+            if ((e.key === ' ' || e.key === 'ArrowUp') && gameRunning) {
+                e.preventDefault();
+                jump();
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.key] = false;
+        });
+
+        function startGame() {
+            document.getElementById('instructions').style.display = 'none';
+            gameRunning = true;
+            gameWon = false;
+            score = 0;
+            gameSpeed = 5;
+            obstacles = [];
+            flowers = [];
+            particles = [];
+            player.y = ground;
+            player.velocityY = 0;
+            player.jumping = false;
+            document.getElementById('flowerCount').textContent = '0';
+            gameLoop();
+        }
+
+        function jump() {
+            if (!player.jumping) {
+                player.velocityY = jumpPower;
+                player.jumping = true;
+            }
+        }
+
+        function update() {
+            // Gravity
+            player.velocityY += gravity;
+            player.y += player.velocityY;
+
+            // Ground collision
+            if (player.y >= ground) {
+                player.y = ground;
+                player.velocityY = 0;
+                player.jumping = false;
+            }
+
+            // Spawn obstacles
+            if (Math.random() < spawnRate / 1000) {
+                obstacles.push({
+                    x: canvas.width,
+                    y: ground - 30,
+                    width: 20,
+                    height: 30,
+                    color: '#333'
+                });
+            }
+
+            // Spawn flowers
+            if (Math.random() < 2 / 1000) {
+                flowers.push({
+                    x: Math.random() * (canvas.width - 20),
+                    y: Math.random() * (ground - 100) + 50,
+                    width: 15,
+                    height: 15,
+                    collected: false
+                });
+            }
+
+            // Update obstacles
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].x -= gameSpeed;
+
+                // Collision detection with player
+                if (checkCollision(player, obstacles[i])) {
+                    endGame(false);
+                    return;
+                }
+
+                // Remove off-screen obstacles
+                if (obstacles[i].x + obstacles[i].width < 0) {
+                    obstacles.splice(i, 1);
+                }
+            }
+
+            // Update flowers
+            for (let i = flowers.length - 1; i >= 0; i--) {
+                // Collision detection with player
+                if (checkCollision(player, flowers[i]) && !flowers[i].collected) {
+                    flowers[i].collected = true;
+                    score++;
+                    document.getElementById('flowerCount').textContent = score;
+                    createParticles(flowers[i].x, flowers[i].y);
+
+                    if (score >= 5) {
+                        endGame(true);
+                        return;
+                    }
+                }
+
+                // Remove old flowers
+                if (flowers[i].x < -50) {
+                    flowers.splice(i, 1);
+                }
+            }
+
+            // Update particles
+            for (let i = particles.length - 1; i >= 0; i--) {
+                particles[i].life--;
+                particles[i].x += particles[i].vx;
+                particles[i].y += particles[i].vy;
+                particles[i].vy += 0.3;
+
+                if (particles[i].life <= 0) {
+                    particles.splice(i, 1);
+                }
+            }
+
+            // Increase difficulty
+            gameSpeed += 0.002;
+            spawnRate += 0.05;
+        }
+
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+
+        function createParticles(x, y) {
+            for (let i = 0; i < 8; i++) {
+                particles.push({
+                    x: x,
+                    y: y,
+                    vx: (Math.random() - 0.5) * 6,
+                    vy: Math.random() * -8,
+                    life: 30,
+                    color: '#FFD700'
+                });
+            }
+        }
+
+        function draw() {
+            // Clear canvas
+            ctx.fillStyle = 'white';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw ground
+            ctx.fillStyle = '#90EE90';
+            ctx.fillRect(0, ground, canvas.width, 60);
+
+            // Draw grass line
+            ctx.strokeStyle = '#228B22';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, ground);
+            ctx.lineTo(canvas.width, ground);
+            ctx.stroke();
+
+            // Draw player (Logan)
+            drawPlayer();
+
+            // Draw obstacles
+            ctx.fillStyle = '#333';
+            obstacles.forEach(obs => {
+                ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
+            });
+
+            // Draw flowers
+            flowers.forEach(flower => {
+                if (!flower.collected) {
+                    drawFlower(flower.x, flower.y);
+                }
+            });
+
+            // Draw particles
+            particles.forEach(particle => {
+                ctx.globalAlpha = particle.life / 30;
+                ctx.fillStyle = particle.color;
+                ctx.beginPath();
+                ctx.arc(particle.x, particle.y, 3, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            ctx.globalAlpha = 1;
+        }
+
+        function drawPlayer() {
+            // Body
+            ctx.fillStyle = player.color;
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+
+            // Head
+            ctx.fillStyle = '#FFB6C1';
+            ctx.beginPath();
+            ctx.arc(player.x + player.width / 2, player.y - 8, 10, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Eyes
+            ctx.fillStyle = '#000';
+            ctx.fillRect(player.x + 6, player.y - 12, 4, 4);
+            ctx.fillRect(player.x + 18, player.y - 12, 4, 4);
+
+            // Smile
+            ctx.strokeStyle = '#000';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.arc(player.x + player.width / 2, player.y - 5, 5, 0, Math.PI);
+            ctx.stroke();
+        }
+
+        function drawFlower(x, y) {
+            // Stem
+            ctx.strokeStyle = '#228B22';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x + 7.5, y);
+            ctx.lineTo(x + 7.5, y + 15);
+            ctx.stroke();
+
+            // Petals
+            ctx.fillStyle = '#FFD700';
+            for (let i = 0; i < 5; i++) {
+                const angle = (i * 2 * Math.PI) / 5;
+                const px = x + 7.5 + Math.cos(angle) * 5;
+                const py = y + Math.sin(angle) * 5;
+                ctx.beginPath();
+                ctx.arc(px, py, 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Center
+            ctx.fillStyle = '#FF6347';
+            ctx.beginPath();
+            ctx.arc(x + 7.5, y, 2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function endGame(won) {
+            gameRunning = false;
+            gameWon = won;
+            document.getElementById('gameOver').style.display = 'block';
+
+            if (won) {
+                document.getElementById('gameOverTitle').textContent = '🎉 성공!';
+                document.getElementById('gameOverMessage').innerHTML =
+                    `Logan이 꽃 5개를 모았어요!<br>여자친구를 만났습니다. 💕`;
+            } else {
+                document.getElementById('gameOverTitle').textContent = '💔 게임 오버';
+                document.getElementById('gameOverMessage').textContent =
+                    `아, 장애물에 부딪렸어요! ${score}개의 꽃을 모았습니다.`;
+            }
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+
+            if (gameRunning) {
+                requestAnimationFrame(gameLoop);
+            }
+        }
+
+        // Show instructions initially
+        document.getElementById('instructions').style.display = 'block';
+    </script>
+</body>
+</html>

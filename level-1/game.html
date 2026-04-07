@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Logan's Dino Run</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: #87CEEB;
+            font-family: Arial, sans-serif;
+        }
+        canvas {
+            border: 2px solid #333;
+            background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 100%);
+            display: block;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Game constants
+        const GRAVITY = 0.6;
+        const JUMP_POWER = 12;
+        const GROUND_Y = 300;
+        const LOGAN_WIDTH = 20;
+        const LOGAN_HEIGHT = 40;
+
+        // Game state
+        let gameState = 'playing'; // 'playing', 'gameOver', 'cleared'
+        let flowersCollected = 0;
+        const FLOWERS_TO_WIN = 5;
+
+        // Logan (player)
+        const logan = {
+            x: 50,
+            y: GROUND_Y,
+            width: LOGAN_WIDTH,
+            height: LOGAN_HEIGHT,
+            velocityY: 0,
+            isJumping: false,
+            animationFrame: 0
+        };
+
+        // Game objects
+        let obstacles = [];
+        let flowers = [];
+        let lastObstacleTime = 0;
+        const OBSTACLE_INTERVAL = 1500; // Random interval between 500-1500ms
+        const OBSTACLE_SPEED = 5;
+        const OBSTACLE_WIDTH = 30;
+        const OBSTACLE_HEIGHT = 50;
+
+        // Input handling
+        const keys = {};
+        window.addEventListener('keydown', (e) => {
+            keys[e.code] = true;
+            if (e.code === 'Space' && gameState === 'playing') {
+                e.preventDefault();
+                if (!logan.isJumping) {
+                    logan.velocityY = -JUMP_POWER;
+                    logan.isJumping = true;
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            keys[e.code] = false;
+        });
+
+        // Helper functions
+        function drawLogan() {
+            const x = logan.x;
+            const y = logan.y;
+
+            // Head
+            ctx.fillStyle = '#FFD4A3';
+            ctx.beginPath();
+            ctx.arc(x + 10, y + 8, 7, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Body
+            ctx.fillStyle = '#FF6B6B';
+            ctx.fillRect(x + 5, y + 15, 10, 15);
+
+            // Arms
+            ctx.strokeStyle = '#FFD4A3';
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(x + 5, y + 18);
+            ctx.lineTo(x - 3, y + 12);
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.moveTo(x + 15, y + 18);
+            ctx.lineTo(x + 23, y + 12);
+            ctx.stroke();
+
+            // Legs (animated)
+            const legOffset = Math.sin(logan.animationFrame * 0.15) * 3;
+            ctx.strokeStyle = '#333';
+            ctx.lineWidth = 2;
+
+            // Left leg
+            ctx.beginPath();
+            ctx.moveTo(x + 7, y + 30);
+            ctx.lineTo(x + 7, y + 38 + legOffset);
+            ctx.stroke();
+
+            // Right leg
+            ctx.beginPath();
+            ctx.moveTo(x + 13, y + 30);
+            ctx.lineTo(x + 13, y + 38 - legOffset);
+            ctx.stroke();
+
+            logan.animationFrame++;
+        }
+
+        function drawObstacle(obstacle) {
+            ctx.fillStyle = '#8B7355';
+            ctx.fillRect(obstacle.x, obstacle.y, obstacle.width, obstacle.height);
+
+            // Add some texture
+            ctx.fillStyle = '#A0826D';
+            ctx.fillRect(obstacle.x + 5, obstacle.y + 5, 8, 8);
+            ctx.fillRect(obstacle.x + 18, obstacle.y + 12, 8, 8);
+        }
+
+        function drawFlower(flower) {
+            const x = flower.x;
+            const y = flower.y;
+
+            // Petals
+            ctx.fillStyle = '#FF1493';
+            for (let i = 0; i < 5; i++) {
+                const angle = (i * Math.PI * 2) / 5;
+                const px = x + Math.cos(angle) * 6;
+                const py = y + Math.sin(angle) * 6;
+                ctx.beginPath();
+                ctx.arc(px, py, 3, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // Center
+            ctx.fillStyle = '#FFD700';
+            ctx.beginPath();
+            ctx.arc(x, y, 2, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawBackground() {
+            // Sky is already set by canvas background
+
+            // Ground line
+            ctx.strokeStyle = '#8B7355';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.moveTo(0, GROUND_Y + LOGAN_HEIGHT);
+            ctx.lineTo(canvas.width, GROUND_Y + LOGAN_HEIGHT);
+            ctx.stroke();
+
+            // Clouds
+            drawCloud(100, 50);
+            drawCloud(350, 80);
+            drawCloud(600, 40);
+        }
+
+        function drawCloud(x, y) {
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+            ctx.beginPath();
+            ctx.arc(x, y, 15, 0, Math.PI * 2);
+            ctx.arc(x + 20, y, 20, 0, Math.PI * 2);
+            ctx.arc(x + 35, y, 15, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawUI() {
+            ctx.fillStyle = '#000';
+            ctx.font = '20px Arial';
+            ctx.fillText(`꽃: ${flowersCollected}/${FLOWERS_TO_WIN}`, 20, 30);
+        }
+
+        function drawGameOver() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = '#FFF';
+            ctx.font = 'bold 40px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('게임 오버!', canvas.width / 2, canvas.height / 2 - 40);
+
+            ctx.font = '20px Arial';
+            ctx.fillText('스페이스바를 눌러 다시 시작하세요', canvas.width / 2, canvas.height / 2 + 20);
+            ctx.textAlign = 'left';
+        }
+
+        function drawCleared() {
+            ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = '#FFD700';
+            ctx.font = 'bold 40px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('게임 클리어!', canvas.width / 2, canvas.height / 2 - 60);
+
+            ctx.fillStyle = '#FFF';
+            ctx.font = '18px Arial';
+            ctx.fillText('Logan이 여자친구를 만났습니다!', canvas.width / 2, canvas.height / 2 - 10);
+
+            // Draw simple ending scene
+            drawEnding(canvas.width / 2 - 80, canvas.height / 2 + 40);
+
+            ctx.fillText('스페이스바를 눌러 다시 시작하세요', canvas.width / 2, canvas.height / 2 + 100);
+            ctx.textAlign = 'left';
+        }
+
+        function drawEnding(x, y) {
+            // Logan
+            ctx.fillStyle = '#FFD4A3';
+            ctx.beginPath();
+            ctx.arc(x, y, 6, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#FF6B6B';
+            ctx.fillRect(x - 5, y + 6, 10, 10);
+
+            // Girlfriend (pink dress)
+            ctx.fillStyle = '#FFD4A3';
+            ctx.beginPath();
+            ctx.arc(x + 30, y, 6, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#FFB6C1';
+            ctx.fillRect(x + 25, y + 6, 10, 12);
+
+            // Heart between them
+            ctx.fillStyle = '#FF1493';
+            ctx.font = 'bold 20px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('♥', x + 15, y + 5);
+        }
+
+        function checkCollision(rect1, rect2) {
+            return rect1.x < rect2.x + rect2.width &&
+                   rect1.x + rect1.width > rect2.x &&
+                   rect1.y < rect2.y + rect2.height &&
+                   rect1.y + rect1.height > rect2.y;
+        }
+
+        function spawnObstacle() {
+            const now = Date.now();
+            if (now - lastObstacleTime > OBSTACLE_INTERVAL + Math.random() * 500) {
+                obstacles.push({
+                    x: canvas.width,
+                    y: GROUND_Y + LOGAN_HEIGHT - OBSTACLE_HEIGHT,
+                    width: OBSTACLE_WIDTH,
+                    height: OBSTACLE_HEIGHT
+                });
+                lastObstacleTime = now;
+
+                // Randomly spawn a flower near the obstacle
+                if (Math.random() < 0.6) {
+                    flowers.push({
+                        x: canvas.width + OBSTACLE_WIDTH / 2 + Math.random() * 40 - 20,
+                        y: GROUND_Y - 40 + Math.random() * 20
+                    });
+                }
+            }
+        }
+
+        function update() {
+            if (gameState === 'playing') {
+                // Apply gravity
+                logan.velocityY += GRAVITY;
+                logan.y += logan.velocityY;
+
+                // Check ground collision
+                if (logan.y + logan.height >= GROUND_Y + LOGAN_HEIGHT) {
+                    logan.y = GROUND_Y;
+                    logan.velocityY = 0;
+                    logan.isJumping = false;
+                }
+
+                // Spawn obstacles
+                spawnObstacle();
+
+                // Update obstacles
+                for (let i = obstacles.length - 1; i >= 0; i--) {
+                    obstacles[i].x -= OBSTACLE_SPEED;
+                    if (obstacles[i].x + obstacles[i].width < 0) {
+                        obstacles.splice(i, 1);
+                    } else if (checkCollision(logan, obstacles[i])) {
+                        gameState = 'gameOver';
+                    }
+                }
+
+                // Update flowers
+                for (let i = flowers.length - 1; i >= 0; i--) {
+                    flowers[i].x -= OBSTACLE_SPEED;
+                    if (flowers[i].x + 10 < 0) {
+                        flowers.splice(i, 1);
+                    } else if (checkCollision(logan, {
+                        x: flowers[i].x - 5,
+                        y: flowers[i].y - 5,
+                        width: 10,
+                        height: 10
+                    })) {
+                        flowersCollected++;
+                        flowers.splice(i, 1);
+                        if (flowersCollected >= FLOWERS_TO_WIN) {
+                            gameState = 'cleared';
+                        }
+                    }
+                }
+            } else if (gameState === 'gameOver' || gameState === 'cleared') {
+                if (keys['Space']) {
+                    resetGame();
+                }
+            }
+        }
+
+        function resetGame() {
+            gameState = 'playing';
+            flowersCollected = 0;
+            logan.x = 50;
+            logan.y = GROUND_Y;
+            logan.velocityY = 0;
+            logan.isJumping = false;
+            logan.animationFrame = 0;
+            obstacles = [];
+            flowers = [];
+            lastObstacleTime = Date.now();
+            keys['Space'] = false;
+        }
+
+        function draw() {
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw background
+            drawBackground();
+
+            // Draw game objects
+            if (gameState === 'playing') {
+                obstacles.forEach(obstacle => drawObstacle(obstacle));
+                flowers.forEach(flower => drawFlower(flower));
+            }
+
+            // Draw Logan
+            drawLogan();
+
+            // Draw UI
+            drawUI();
+
+            // Draw game state screens
+            if (gameState === 'gameOver') {
+                drawGameOver();
+            } else if (gameState === 'cleared') {
+                drawCleared();
+            }
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start game
+        gameLoop();
+    </script>
+</body>
+</html>

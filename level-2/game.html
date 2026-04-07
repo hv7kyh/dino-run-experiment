@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Logan's Dino Run</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+      background: #333;
+      font-family: Arial, sans-serif;
+    }
+
+    #gameCanvas {
+      border: 2px solid #000;
+      background: linear-gradient(to bottom, #87CEEB 0%, #E0F6FF 100%);
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+  <script>
+    // ==========================================
+    // CONFIG 객체 - 모든 상수 정의
+    // ==========================================
+    const CONFIG = {
+      // Canvas 설정
+      canvas: {
+        width: 800,
+        height: 400
+      },
+
+      // Logan 캐릭터
+      logan: {
+        width: 30,
+        height: 50,
+        groundY: 320,  // 땅에 닿을 y 좌표
+        initialX: 100,
+        color: '#333333',
+        jumpPower: 15,
+        gravity: 0.6,
+        runAnimationFrames: 4,  // 달리기 애니메이션 프레임 수
+      },
+
+      // 장애물
+      obstacle: {
+        width: 30,
+        height: 40,
+        speed: 7,
+        color: '#8B4513',
+        minSpawnInterval: 1200,   // ms
+        maxSpawnInterval: 2500,   // ms
+      },
+
+      // 꽃 아이템
+      flower: {
+        radius: 12,
+        color: '#FFD700',
+        spawnChance: 0.3,  // 30% 확률로 꽃과 함께 생성
+      },
+
+      // 게임 설정
+      game: {
+        targetFlowers: 5,
+        speedIncreasePerSecond: 0.001,  // 초당 속도 증가율
+      },
+
+      // 산 배경 설정
+      mountain: {
+        startX: 0,
+        peak1Y: 250,
+        peak2X: 200,
+        peak2Y: 200,
+        peak3X: 500,
+        peak3Y: 240,
+        peak4X: 700,
+        peak4Y: 220,
+        scrollSpeed: 0.1,
+      },
+
+      // 드로잉 설정 (Logan)
+      drawing: {
+        logan: {
+          headRadius: 8,
+          eyeRadius: 2,
+          eyeOffsetX: 3,
+          eyeOffsetY: 5,
+          bodyX: 8,
+          bodyY: 18,
+          bodyWidth: 14,
+          bodyHeight: 20,
+          armStartX: 8,
+          armStartY: 22,
+          armLeftOffsetX: 6,
+          armRightOffsetX: 6,
+          legStartX1: 10,
+          legStartX2: 20,
+          legStartY: 38,
+          legLeftOffsetX: 5,
+          legRightOffsetX: 5,
+          legEndY: 48,
+          armAnimationMultiplier: 8,
+          legAnimationMultiplier: 6,
+        },
+        celebrating: {
+          headRadius: 8,
+          bodyX: 8,
+          bodyY: 18,
+          bodyWidth: 14,
+          bodyHeight: 20,
+          armStartX: 8,
+          armStartY: 22,
+          armLeftEndX: -2,
+          armLeftEndY: 10,
+          armRightEndX: 32,
+          armRightEndY: 10,
+          legStartX1: 10,
+          legStartX2: 20,
+          legStartY: 38,
+          legLeftEndX: 5,
+          legLeftEndY: 48,
+          legRightEndX: 25,
+          legRightEndY: 48,
+        },
+        girlfriend: {
+          headRadius: 8,
+          bowRadius: 4,
+          bowLeftX: 8,
+          bowLeftY: 2,
+          bowRightX: 22,
+          bowRightY: 2,
+          bodyX: 8,
+          bodyY: 18,
+          bodyWidth: 14,
+          bodyHeight: 20,
+          armStartX: 8,
+          armStartY: 22,
+          armLeftEndX: -2,
+          armLeftEndY: 25,
+          armRightEndX: 32,
+          armRightEndY: 25,
+          legStartX1: 10,
+          legStartX2: 20,
+          legStartY: 38,
+          legLeftEndX: 5,
+          legLeftEndY: 48,
+          legRightEndX: 25,
+          legRightEndY: 48,
+        },
+        cloud: {
+          circle1Radius: 25,
+          circle2OffsetX: 30,
+          circle2OffsetY: -10,
+          circle2Radius: 35,
+          circle3OffsetX: 60,
+          circle3Radius: 25,
+        },
+        cloudPositions: {
+          cloud1Y: 80,
+          cloud2OffsetX: 250,
+          cloud2Y: 150,
+        },
+        flower: {
+          stemLength: 10,
+          petalCount: 5,
+          petalRadius: 7,
+          petalSize: 3,
+        },
+        gameOver: {
+          buttonOffsetX: 80,
+          buttonY: 280,
+          buttonWidth: 160,
+          buttonHeight: 50,
+          buttonTextY: 35,
+        },
+        animationCounter: 10,  // Animation frame update interval
+      }
+    };
+
+    // ==========================================
+    // 게임 상태 객체 (gameState)
+    // ==========================================
+    const gameState = {
+      // 게임 상태
+      gameRunning: true,
+      gameOver: false,
+      gameCleared: false,
+
+      // Logan 캐릭터
+      logan: {
+        x: CONFIG.logan.initialX,
+        y: CONFIG.logan.groundY,
+        width: CONFIG.logan.width,
+        height: CONFIG.logan.height,
+        velocityY: 0,
+        isJumping: false,
+        animationFrame: 0,
+        animationCounter: 0,
+      },
+
+      // 수집 상태
+      flowers: {
+        collected: 0,
+        target: CONFIG.game.targetFlowers
+      },
+
+      // 장애물 배열
+      obstacles: [],
+
+      // 꽃 아이템 배열
+      flowerItems: [],
+
+      // 게임 난이도
+      speed: CONFIG.obstacle.speed,
+      spawnRate: CONFIG.obstacle.minSpawnInterval,
+
+      // 게임 시간
+      elapsedTime: 0,
+      lastSpawnTime: 0,
+
+      // 점수 (거리 기반)
+      score: 0,
+    };
+
+    // ==========================================
+    // Canvas 및 Context 초기화
+    // ==========================================
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    canvas.width = CONFIG.canvas.width;
+    canvas.height = CONFIG.canvas.height;
+
+    // ==========================================
+    // 드로잉 함수들
+    // ==========================================
+
+    function drawBackground() {
+      // 하늘 배경
+      ctx.fillStyle = '#87CEEB';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 산 배경
+      drawMountains();
+
+      // 구름들
+      drawClouds();
+
+      // 지면 라인
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, CONFIG.logan.groundY + CONFIG.logan.height);
+      ctx.lineTo(canvas.width, CONFIG.logan.groundY + CONFIG.logan.height);
+      ctx.stroke();
+
+      // 지면 (흙)
+      ctx.fillStyle = '#8B7355';
+      ctx.fillRect(0, CONFIG.logan.groundY + CONFIG.logan.height, canvas.width, canvas.height);
+    }
+
+    function drawClouds() {
+      const cp = CONFIG.drawing.cloudPositions;
+      const cloudX = (gameState.score * 0.2) % (canvas.width + 100);
+
+      // 구름 1
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+      drawCloud(cloudX, cp.cloud1Y);
+      drawCloud(cloudX - canvas.width - 50, cp.cloud1Y);
+
+      // 구름 2
+      drawCloud(cloudX + cp.cloud2OffsetX, cp.cloud2Y);
+      drawCloud(cloudX + cp.cloud2OffsetX - canvas.width - 50, cp.cloud2Y);
+    }
+
+    function drawCloud(x, y) {
+      const c = CONFIG.drawing.cloud;
+      ctx.beginPath();
+      ctx.arc(x, y, c.circle1Radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x + c.circle2OffsetX, y + c.circle2OffsetY, c.circle2Radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x + c.circle3OffsetX, y, c.circle3Radius, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawMountains() {
+      const m = CONFIG.mountain;
+      const mountainX = (gameState.score * m.scrollSpeed) % (canvas.width + 200);
+
+      ctx.fillStyle = '#8B7355';
+      ctx.globalAlpha = 0.6;
+
+      // 산 1 (반복)
+      drawMountain(mountainX, m.peak1Y, m.peak2X, m.peak2Y, m.peak3X, m.peak3Y);
+      drawMountain(mountainX - canvas.width - 100, m.peak1Y, m.peak2X, m.peak2Y, m.peak3X, m.peak3Y);
+
+      // 산 2 (반복)
+      drawMountain(mountainX + m.peak4X, m.peak2Y, m.peak2X + m.peak4X, m.peak3Y, m.peak3X + m.peak4X, m.peak2Y);
+      drawMountain(mountainX + m.peak4X - canvas.width - 100, m.peak2Y, m.peak2X + m.peak4X, m.peak3Y, m.peak3X + m.peak4X, m.peak2Y);
+
+      ctx.globalAlpha = 1;
+    }
+
+    function drawMountain(startX, peak1Y, peak2X, peak2Y, peak3X, peak3Y) {
+      ctx.beginPath();
+      ctx.moveTo(startX, CONFIG.logan.groundY + CONFIG.logan.height);
+      ctx.lineTo(startX + peak2X, peak2Y);
+      ctx.lineTo(startX + peak3X, peak3Y);
+      ctx.lineTo(startX + canvas.width, CONFIG.logan.groundY + CONFIG.logan.height);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function drawLogan(state) {
+      const logan = state.logan;
+      const x = logan.x;
+      const y = logan.y;
+      const d = CONFIG.drawing.logan;
+
+      ctx.fillStyle = CONFIG.logan.color;
+      ctx.strokeStyle = CONFIG.logan.color;
+      ctx.lineWidth = 3;
+
+      // 머리
+      ctx.beginPath();
+      ctx.arc(x + CONFIG.logan.width / 2, y + d.headRadius, d.headRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 눈
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(x + CONFIG.logan.width / 2 - d.eyeOffsetX, y + d.eyeOffsetY, d.eyeRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 몸통
+      ctx.fillStyle = CONFIG.logan.color;
+      ctx.fillRect(x + d.bodyX, y + d.bodyY, d.bodyWidth, d.bodyHeight);
+
+      // 팔 (달리기 애니메이션)
+      const armOffset = Math.sin(logan.animationFrame * Math.PI / 2) * d.armAnimationMultiplier;
+      ctx.strokeStyle = CONFIG.logan.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x + d.armStartX, y + d.armStartY);
+      ctx.lineTo(x + d.armStartX - d.armLeftOffsetX, y + d.armStartY - 2 + armOffset);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x + d.armStartX + d.bodyWidth - 2, y + d.armStartY);
+      ctx.lineTo(x + d.armStartX + d.bodyWidth + d.armRightOffsetX - 2, y + d.armStartY - 2 - armOffset);
+      ctx.stroke();
+
+      // 다리 (달리기 애니메이션)
+      const legOffset = Math.sin(logan.animationFrame * Math.PI / 2) * d.legAnimationMultiplier;
+      ctx.beginPath();
+      ctx.moveTo(x + d.legStartX1, y + d.legStartY);
+      ctx.lineTo(x + d.legStartX1 - d.legLeftOffsetX, y + d.legEndY - legOffset);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x + d.legStartX2, y + d.legStartY);
+      ctx.lineTo(x + d.legStartX2 + d.legRightOffsetX, y + d.legEndY + legOffset);
+      ctx.stroke();
+    }
+
+    function drawObstacles(state) {
+      ctx.fillStyle = CONFIG.obstacle.color;
+      state.obstacles.forEach(obstacle => {
+        // 바위 모양 (둥근 사각형)
+        ctx.beginPath();
+        ctx.moveTo(obstacle.x + 5, obstacle.y);
+        ctx.lineTo(obstacle.x + obstacle.width - 5, obstacle.y);
+        ctx.arcTo(obstacle.x + obstacle.width, obstacle.y, obstacle.x + obstacle.width, obstacle.y + 5, 5);
+        ctx.lineTo(obstacle.x + obstacle.width, obstacle.y + obstacle.height - 5);
+        ctx.arcTo(obstacle.x + obstacle.width, obstacle.y + obstacle.height, obstacle.x + obstacle.width - 5, obstacle.y + obstacle.height, 5);
+        ctx.lineTo(obstacle.x + 5, obstacle.y + obstacle.height);
+        ctx.arcTo(obstacle.x, obstacle.y + obstacle.height, obstacle.x, obstacle.y + obstacle.height - 5, 5);
+        ctx.lineTo(obstacle.x, obstacle.y + 5);
+        ctx.arcTo(obstacle.x, obstacle.y, obstacle.x + 5, obstacle.y, 5);
+        ctx.closePath();
+        ctx.fill();
+
+        // 장애물 무늬
+        ctx.fillStyle = '#A0522D';
+        ctx.fillRect(obstacle.x + 5, obstacle.y + 5, 8, 8);
+        ctx.fillRect(obstacle.x + obstacle.width - 13, obstacle.y + obstacle.height - 13, 8, 8);
+      });
+    }
+
+    function drawFlowerItems(state) {
+      const f = CONFIG.drawing.flower;
+      state.flowerItems.forEach(flower => {
+        ctx.fillStyle = CONFIG.flower.color;
+        ctx.beginPath();
+        ctx.arc(flower.x, flower.y, CONFIG.flower.radius, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 꽃 줄기
+        ctx.strokeStyle = '#228B22';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(flower.x, flower.y + CONFIG.flower.radius);
+        ctx.lineTo(flower.x, flower.y + CONFIG.flower.radius + f.stemLength);
+        ctx.stroke();
+
+        // 꽃잎
+        ctx.fillStyle = CONFIG.flower.color;
+        for (let i = 0; i < f.petalCount; i++) {
+          const angle = (i / f.petalCount) * Math.PI * 2;
+          const pX = flower.x + Math.cos(angle) * f.petalRadius;
+          const pY = flower.y + Math.sin(angle) * f.petalRadius;
+          ctx.beginPath();
+          ctx.arc(pX, pY, f.petalSize, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+    }
+
+    function drawUI(state) {
+      ctx.fillStyle = '#000000';
+      ctx.font = 'bold 24px Arial';
+      ctx.fillText(`꽃: ${state.flowers.collected}/${state.flowers.target}`, 20, 40);
+
+      ctx.font = '18px Arial';
+      ctx.fillText(`거리: ${Math.floor(state.score)}`, 20, 70);
+      ctx.fillText(`속도: ${(state.speed * 10).toFixed(1)}%`, 20, 100);
+    }
+
+    function drawGameOver(state) {
+      const g = CONFIG.drawing.gameOver;
+
+      // 반투명 오버레이
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Game Over 텍스트
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 60px Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText('Game Over!', canvas.width / 2, 120);
+
+      // 점수 표시
+      ctx.font = '30px Arial';
+      ctx.fillText(`꽃: ${state.flowers.collected}/${state.flowers.target}`, canvas.width / 2, 180);
+      ctx.fillText(`거리: ${Math.floor(state.score)}`, canvas.width / 2, 220);
+
+      // Restart 버튼
+      const buttonX = canvas.width / 2 - g.buttonOffsetX;
+      const buttonY = g.buttonY;
+      const buttonWidth = g.buttonWidth;
+      const buttonHeight = g.buttonHeight;
+
+      ctx.fillStyle = '#4CAF50';
+      ctx.fillRect(buttonX, buttonY, buttonWidth, buttonHeight);
+      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(buttonX, buttonY, buttonWidth, buttonHeight);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 24px Arial';
+      ctx.textAlign = 'center';
+      ctx.fillText('Restart', canvas.width / 2, buttonY + g.buttonTextY);
+
+      ctx.textAlign = 'left';
+
+      // 버튼 위치 저장
+      gameState.restartButton = {
+        x: buttonX,
+        y: buttonY,
+        width: buttonWidth,
+        height: buttonHeight
+      };
+    }
+
+    function drawGameCleared(state) {
+      // 배경 (노을)
+      const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+      gradient.addColorStop(0, '#FF7F50');
+      gradient.addColorStop(0.5, '#FFB347');
+      gradient.addColorStop(1, '#8B4513');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // 태양
+      ctx.fillStyle = '#FFD700';
+      ctx.beginPath();
+      ctx.arc(canvas.width - 80, 80, 50, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Logan
+      drawLoganCelebrating(state.logan.x + 100, state.logan.y - 50);
+
+      // 여자친구 (핑크색)
+      drawGirlfriend(state.logan.x + 200, state.logan.y - 50);
+
+      // 텍스트
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 50px Arial';
+      ctx.textAlign = 'center';
+      ctx.shadowColor = '#000000';
+      ctx.shadowBlur = 4;
+      ctx.fillText('Mission Complete!', canvas.width / 2, 100);
+
+      ctx.font = '30px Arial';
+      ctx.fillText(`꽃을 모두 모았습니다!`, canvas.width / 2, 150);
+
+      ctx.shadowBlur = 0;
+      ctx.textAlign = 'left';
+    }
+
+    function drawLoganCelebrating(x, y) {
+      const c = CONFIG.drawing.celebrating;
+      ctx.fillStyle = CONFIG.logan.color;
+
+      // 머리
+      ctx.beginPath();
+      ctx.arc(x + CONFIG.logan.width / 2, y + c.headRadius, c.headRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 몸통
+      ctx.fillRect(x + c.bodyX, y + c.bodyY, c.bodyWidth, c.bodyHeight);
+
+      // 팔 (위로 올린 상태)
+      ctx.strokeStyle = CONFIG.logan.color;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x + c.armStartX, y + c.armStartY);
+      ctx.lineTo(x + c.armLeftEndX, y + c.armLeftEndY);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x + c.armStartX + c.bodyWidth - 2, y + c.armStartY);
+      ctx.lineTo(x + c.armRightEndX, y + c.armRightEndY);
+      ctx.stroke();
+
+      // 다리
+      ctx.beginPath();
+      ctx.moveTo(x + c.legStartX1, y + c.legStartY);
+      ctx.lineTo(x + c.legLeftEndX, y + c.legLeftEndY);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x + c.legStartX2, y + c.legStartY);
+      ctx.lineTo(x + c.legRightEndX, y + c.legRightEndY);
+      ctx.stroke();
+    }
+
+    function drawGirlfriend(x, y) {
+      const g = CONFIG.drawing.girlfriend;
+      ctx.fillStyle = '#FF69B4';
+
+      // 머리
+      ctx.beginPath();
+      ctx.arc(x + CONFIG.logan.width / 2, y + g.headRadius, g.headRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 머리 장식 (활)
+      ctx.fillStyle = '#FF1493';
+      ctx.beginPath();
+      ctx.arc(x + g.bowLeftX, y + g.bowLeftY, g.bowRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(x + g.bowRightX, y + g.bowRightY, g.bowRadius, 0, Math.PI * 2);
+      ctx.fill();
+
+      // 몸통
+      ctx.fillStyle = '#FF69B4';
+      ctx.fillRect(x + g.bodyX, y + g.bodyY, g.bodyWidth, g.bodyHeight);
+
+      // 팔
+      ctx.strokeStyle = '#FF69B4';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(x + g.armStartX, y + g.armStartY);
+      ctx.lineTo(x + g.armLeftEndX, y + g.armLeftEndY);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x + g.armStartX + g.bodyWidth - 2, y + g.armStartY);
+      ctx.lineTo(x + g.armRightEndX, y + g.armRightEndY);
+      ctx.stroke();
+
+      // 다리
+      ctx.beginPath();
+      ctx.moveTo(x + g.legStartX1, y + g.legStartY);
+      ctx.lineTo(x + g.legLeftEndX, y + g.legLeftEndY);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(x + g.legStartX2, y + g.legStartY);
+      ctx.lineTo(x + g.legRightEndX, y + g.legRightEndY);
+      ctx.stroke();
+    }
+
+    // ==========================================
+    // 로직 함수들
+    // ==========================================
+
+    function updateLogan(state, deltaTime) {
+      if (state.gameOver || state.gameCleared) return;
+
+      const logan = state.logan;
+
+      // 중력 적용
+      logan.velocityY += CONFIG.logan.gravity;
+      logan.y += logan.velocityY;
+
+      // 땅에 닿으면 멈춤
+      if (logan.y >= CONFIG.logan.groundY) {
+        logan.y = CONFIG.logan.groundY;
+        logan.velocityY = 0;
+        logan.isJumping = false;
+      }
+
+      // 달리기 애니메이션 업데이트
+      logan.animationCounter++;
+      if (logan.animationCounter >= CONFIG.drawing.animationCounter) {
+        logan.animationCounter = 0;
+        logan.animationFrame = (logan.animationFrame + 1) % CONFIG.logan.runAnimationFrames;
+      }
+    }
+
+    function updateObstacles(state, deltaTime) {
+      // 장애물 이동
+      state.obstacles.forEach(obstacle => {
+        obstacle.x -= state.speed;
+      });
+
+      // 화면 밖으로 나간 장애물 제거
+      state.obstacles = state.obstacles.filter(obstacle => obstacle.x + obstacle.width > 0);
+
+      // 꽃 아이템 이동
+      state.flowerItems.forEach(flower => {
+        flower.x -= state.speed;
+      });
+
+      // 화면 밖으로 나간 꽃 제거
+      state.flowerItems = state.flowerItems.filter(flower => flower.x + CONFIG.flower.radius > 0);
+    }
+
+    function spawnObstacle(state, currentTime) {
+      // 마지막 생성 이후 충분한 시간이 경과했나?
+      if (currentTime - state.lastSpawnTime >= state.spawnRate) {
+        const obstacle = {
+          x: canvas.width,
+          y: CONFIG.logan.groundY,
+          width: CONFIG.obstacle.width,
+          height: CONFIG.obstacle.height
+        };
+
+        state.obstacles.push(obstacle);
+
+        // 일정 확률로 꽃도 함께 생성
+        if (Math.random() < CONFIG.flower.spawnChance) {
+          const flower = {
+            x: canvas.width + 15,
+            y: CONFIG.logan.groundY - 40
+          };
+          state.flowerItems.push(flower);
+        }
+
+        state.lastSpawnTime = currentTime;
+
+        // 생성 간격을 랜덤으로 조정
+        state.spawnRate = CONFIG.obstacle.minSpawnInterval +
+          Math.random() * (CONFIG.obstacle.maxSpawnInterval - CONFIG.obstacle.minSpawnInterval);
+      }
+    }
+
+    function checkCollisions(state) {
+      const logan = state.logan;
+
+      for (let obstacle of state.obstacles) {
+        if (checkAABB(logan, obstacle)) {
+          state.gameOver = true;
+          state.gameRunning = false;
+        }
+      }
+    }
+
+    function checkFlowerCollection(state) {
+      const logan = state.logan;
+
+      state.flowerItems = state.flowerItems.filter(flower => {
+        // 꽃의 AABB 히트박스
+        const flowerHitbox = {
+          x: flower.x - CONFIG.flower.radius,
+          y: flower.y - CONFIG.flower.radius,
+          width: CONFIG.flower.radius * 2,
+          height: CONFIG.flower.radius * 2
+        };
+
+        // AABB 충돌 판정
+        if (checkAABB(logan, flowerHitbox)) {
+          state.flowers.collected++;
+
+          // 목표 달성 체크
+          if (state.flowers.collected >= state.flowers.target) {
+            state.gameCleared = true;
+            state.gameRunning = false;
+          }
+
+          return false; // 수집된 꽃 제거
+        }
+
+        return true; // 수집되지 않은 꽃 유지
+      });
+    }
+
+    function checkAABB(rect1, rect2) {
+      return rect1.x < rect2.x + rect2.width &&
+             rect1.x + rect1.width > rect2.x &&
+             rect1.y < rect2.y + rect2.height &&
+             rect1.y + rect1.height > rect2.y;
+    }
+
+    function updateGameSpeed(state, deltaTime) {
+      // 시간에 따라 난이도 증가
+      state.speed += CONFIG.game.speedIncreasePerSecond * deltaTime;
+    }
+
+    function resetGame() {
+      gameState.gameRunning = true;
+      gameState.gameOver = false;
+      gameState.gameCleared = false;
+
+      // Logan 리셋
+      gameState.logan = {
+        x: CONFIG.logan.initialX,
+        y: CONFIG.logan.groundY,
+        width: CONFIG.logan.width,
+        height: CONFIG.logan.height,
+        velocityY: 0,
+        isJumping: false,
+        animationFrame: 0,
+        animationCounter: 0,
+      };
+
+      // 수집 상태 리셋
+      gameState.flowers = {
+        collected: 0,
+        target: CONFIG.game.targetFlowers
+      };
+
+      // 장애물 및 꽃 리셋
+      gameState.obstacles = [];
+      gameState.flowerItems = [];
+
+      // 게임 변수 리셋
+      gameState.speed = CONFIG.obstacle.speed;
+      gameState.spawnRate = CONFIG.obstacle.minSpawnInterval;
+      gameState.elapsedTime = 0;
+      gameState.lastSpawnTime = 0;
+      gameState.score = 0;
+    }
+
+    // ==========================================
+    // 이벤트 핸들러
+    // ==========================================
+
+    function handleKeyDown(event) {
+      if (event.code === 'Space') {
+        event.preventDefault();
+
+        if (gameState.gameRunning && !gameState.logan.isJumping) {
+          gameState.logan.velocityY = -CONFIG.logan.jumpPower;
+          gameState.logan.isJumping = true;
+        }
+      }
+    }
+
+    function handleCanvasClick(event) {
+      if (gameState.gameOver && gameState.restartButton) {
+        const rect = canvas.getBoundingClientRect();
+        const x = event.clientX - rect.left;
+        const y = event.clientY - rect.top;
+
+        const btn = gameState.restartButton;
+        if (x >= btn.x && x <= btn.x + btn.width &&
+            y >= btn.y && y <= btn.y + btn.height) {
+          resetGame();
+        }
+      }
+    }
+
+    document.addEventListener('keydown', handleKeyDown);
+    canvas.addEventListener('click', handleCanvasClick);
+
+    // ==========================================
+    // 게임 루프 (requestAnimationFrame)
+    // ==========================================
+
+    let lastFrameTime = Date.now();
+
+    function gameLoop() {
+      const currentTime = Date.now();
+      const deltaTime = Math.min(currentTime - lastFrameTime, 16); // 최대 16ms
+      lastFrameTime = currentTime;
+
+      // 게임 상태 업데이트
+      if (gameState.gameRunning) {
+        gameState.elapsedTime += deltaTime;
+        gameState.score += gameState.speed;
+
+        updateLogan(gameState, deltaTime);
+        updateObstacles(gameState, deltaTime);
+        spawnObstacle(gameState, gameState.elapsedTime);
+        checkCollisions(gameState);
+        checkFlowerCollection(gameState);
+        updateGameSpeed(gameState, deltaTime);
+      }
+
+      // 렌더링
+      drawBackground();
+      drawFlowerItems(gameState);
+      drawObstacles(gameState);
+      drawLogan(gameState);
+      drawUI(gameState);
+
+      if (gameState.gameOver) {
+        drawGameOver(gameState);
+      } else if (gameState.gameCleared) {
+        drawGameCleared(gameState);
+      }
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    // 게임 시작
+    gameLoop();
+  </script>
+</body>
+</html>
